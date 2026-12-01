@@ -1,36 +1,108 @@
 # ระบบค้นหาอะไหล่คอมพิวเตอร์มือสองด้วยรูปภาพ (Visual Search for Used PC Parts)
 
-โครงงานวิศวกรรมซอฟต์แวร์ (ENGSE212) มหาวิทยาลัยเทคโนโลยีราชมงคลล้านนา
-ผู้จัดทำ: นายภูริณัฐ เต๋จ๊ะ · อาจารย์ที่ปรึกษา: อ.นริศ กำแพงแก้ว
+ช่วยผู้ซื้อ ช่างซ่อม และผู้ขายอะไหล่คอมพิวเตอร์มือสอง ระบุรุ่นอะไหล่จากรูปถ่าย เมื่อไม่มีสติกเกอร์ชื่อรุ่นให้อ่าน
 
-ผู้ใช้ถ่ายหรืออัปโหลดรูปอะไหล่ ครอบเฉพาะชิ้นที่สนใจ (Crop-to-Search) ระบบแปลงภาพเป็นเวกเตอร์ด้วยโมเดลสกัดคุณลักษณะภาพ
-แล้วค้นหาอะไหล่ที่คล้ายที่สุดใน PostgreSQL + pgvector พร้อมกลไก Similarity Threshold / Hard Block
+## 1. ภาพรวมโครงงาน
 
-## โครงสร้าง
+- **รหัสทีม ENGSE601:** T04 · โครงงาน ENGSE212 ภาคการศึกษาที่ 2/2569
+- **ระบบทำอะไร:** ผู้ใช้อัปโหลดรูปอะไหล่และครอบเฉพาะชิ้นที่สนใจ (Crop-to-Search) ระบบแปลงภาพเป็นเวกเตอร์ด้วยโมเดลสกัดคุณลักษณะภาพ แล้วค้นหาอะไหล่ที่คล้ายที่สุดใน PostgreSQL + pgvector แสดงไม่เกิน 5 รายการพร้อมสเปก ราคาอ้างอิง และคะแนนความคล้าย ถ้าคะแนนอันดับ 1 ต่ำกว่าเกณฑ์ ระบบจะตัดผลทั้งหมด (Hard Block) และแจ้งว่าไม่พบ ผู้ดูแลระบบจัดการคลังอะไหล่ ตั้งค่าเกณฑ์ และดูประวัติการค้นหาผ่านหลังบ้าน
+- **ผู้ใช้หลัก:** ลูกค้า (ผู้ซื้อ ช่างซ่อม ผู้ขายอะไหล่มือสอง ใช้งานโดยไม่ต้องเข้าสู่ระบบ) และผู้ดูแลระบบ
+- **หน่วยงานหรือผู้ใช้จริงที่ร่วมโครงงาน:** ยังไม่มีหน่วยงานร่วมอย่างเป็นทางการ วางแผนชวนร้านคอมพิวเตอร์และนักศึกษามาทำ UAT ช่วง ก.พ. 2570 (ยังไม่ได้ยืนยัน)
+- **สถานะตอนนี้:** ปลาย Sprint 1 (Core Pipeline & Vector Indexing)
+  - เสร็จแล้ว: ฐานข้อมูล 6 ตารางบน Neon พร้อมดัชนี HNSW (cosine) และ `model_version` · นำเข้าคลังภาพตั้งต้น 32 ภาพจากอะไหล่ 28 ชิ้น · API 8 จุด (ค้นหาพร้อม Hard Block, รายละเอียดอะไหล่, เข้าสู่ระบบด้วย JWT, อ่านและตั้งเกณฑ์, เพิ่มอะไหล่พร้อมสกัดเวกเตอร์, ประวัติการค้นหา, health) · เปรียบเทียบโมเดลเบื้องต้น 9 ตัวเลือก · ตั้งค่าโมเดลเป็น `ViT-B-32-quickgelu` · SRS ฉบับ 1.0
+  - ยังไม่เริ่ม: หน้าเว็บ React (Sprint 2), แก้ไข ลบ และแสดงรายการอะไหล่, กรองหมวดหมู่และราคา, การตรวจ `model_version` ก่อนค้นหา
+- **ระบบที่ deploy แล้ว:** ยังไม่มี (ตอนนี้รัน API บนเครื่องผู้พัฒนาและต่อฐานข้อมูลบน Neon)
+
+## 2. ทีมและหน้าที่
+
+| สมาชิก | GitHub | บทบาทในโครงงาน | ฟีเจอร์หรือโมดูลที่รับผิดชอบ | งาน V&V ที่รับผิดชอบ |
+|---|---|---|---|---|
+| ภูริณัฐ เต๋จ๊ะ | [@Oracle-ama10](https://github.com/Oracle-ama10) | ผู้พัฒนาคนเดียว · backend, AI, frontend, ฐานข้อมูล | F-01 ถึง F-06 ทั้งหมด | ทุกระดับการทดสอบ ตาม [V&V Strategy](docs/vv/02-vv-strategy.md) · ส่วนระดับ 3 (หลังบ้านและการเก็บภาพ) ให้คนที่ 2 รีวิว |
+
+- อาจารย์ที่ปรึกษาโครงงาน: อาจารย์นริศ กำแพงแก้ว
+
+## 3. เทคโนโลยีและการรันระบบ
+
+- **ภาษา เฟรมเวิร์ก และฐานข้อมูล:** Python 3.11 · FastAPI + Uvicorn · PyTorch + open_clip (ViT-B-32-quickgelu น้ำหนัก openai, ประมวลผลบน CPU) · PostgreSQL 16 + pgvector (บน Neon) · PyJWT + bcrypt · React (Sprint 2 ยังไม่เริ่ม)
+- **บริการภายนอกที่ระบบใช้:** Neon (PostgreSQL บนคลาวด์ ภูมิภาคสิงคโปร์) · ไลบรารี open_clip ดาวน์โหลดน้ำหนักโมเดลครั้งแรกที่รัน แล้วเก็บแคชในเครื่อง · ไม่มีบริการอีเมลหรือการเข้าสู่ระบบภายนอก
+- **สิ่งที่ต้องติดตั้งก่อน:** Python 3.11 ขึ้นไป · Git · ฐานข้อมูล PostgreSQL ที่มี pgvector (บัญชี Neon หรือ Docker Desktop สำหรับรันในเครื่อง) · ภาพ Dataset (เก็บนอก Git)
+
+**โครงสร้าง repo**
 
 | โฟลเดอร์ | เนื้อหา |
 |---|---|
-| `backend/` | FastAPI, สคริปต์ฐานข้อมูล (`schema.sql`, `ingest_gallery.py`, `create_admin.py`, `evaluate.py`) |
-| `frontend/` | เว็บ React (หน้าค้นหา, Crop, Admin Dashboard) |
-| `experiments/` | สคริปต์ทดลอง เช่น `compare_models.py` (เปรียบเทียบโมเดล, TC-MODEL-01) และไฟล์ผลลัพธ์ CSV |
-| `docs/` | เอกสารประกอบ หน้าเดโม และภาพหน้าจอ |
+| `backend/` | FastAPI (`main.py`), ตัวสกัดเวกเตอร์ (`embedder.py`), สคริปต์ฐานข้อมูลและการวัดผล, ชุดทดสอบ `tests/` |
+| `frontend/` | เว็บ React (ยังไม่เริ่ม) |
+| `experiments/` | `compare_models.py` และผลเปรียบเทียบโมเดลใน `model_comparison/` |
+| `docs/` | SRS, V&V และหน้าเดโม `visual_search_demo.html` |
 
-## เทคโนโลยี
-
-Python 3.11, FastAPI, PyTorch + open_clip, PostgreSQL (Neon) + pgvector, JWT/bcrypt, React
-
-## เริ่มใช้งาน (Backend)
+**ติดตั้งและรันบนเครื่องตัวเอง** (PowerShell บน Windows)
 
 ```powershell
 cd backend
 python -m venv venv
-.\venv\Scripts\activate
+.\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy ..\.env.example .env   # แล้วแก้ DATABASE_URL ให้เป็นค่าจริง
-uvicorn main:app --reload    # ปรับชื่อไฟล์ให้ตรงกับโค้ดจริง
+
+# ตั้งค่าตัวแปรสำหรับหน้าต่างนี้ (รายชื่อตัวแปรทั้งหมดอยู่ใน .env.example ห้าม commit ค่าจริง)
+$env:DATABASE_URL = "postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require"
+$env:JWT_SECRET   = "ข้อความสุ่มยาวอย่างน้อย 32 ตัวอักษร"
+
+python apply_schema.py                                 # สร้างตาราง ครั้งแรกครั้งเดียว
+python ingest_gallery.py <โฟลเดอร์ gallery>             # นำภาพเข้าคลังและสกัดเวกเตอร์
+python create_admin.py <อีเมลผู้ดูแลระบบ> <รหัสผ่าน>      # สร้างบัญชีผู้ดูแลระบบ
+uvicorn main:app --reload                              # เปิด http://127.0.0.1:8000/docs
 ```
 
-## หมายเหตุ
+ถ้าไม่มีบัญชี Neon ให้รัน `docker compose up -d` ในโฟลเดอร์ `backend` แล้วข้ามการตั้ง `DATABASE_URL` (ค่าเริ่มต้นชี้ไปที่ฐานข้อมูลในเครื่อง)
 
-- ไฟล์ `.env` (รหัสผ่านฐานข้อมูล) และโฟลเดอร์ภาพ Dataset ไม่ถูกเก็บใน Git
-- ไลบรารีโอเพนซอร์สที่ใช้และสัญญาอนุญาต: open_clip (MIT), pgvector (PostgreSQL License), FastAPI (MIT), PyTorch (BSD-3)
+**รันชุดทดสอบ**
+
+```powershell
+cd backend
+pytest -q tests        # 8 กรณี ใช้ตัวสกัดเวกเตอร์จำลอง ไม่ต้องโหลดโมเดล
+```
+
+ชุดทดสอบสร้างและลบฐานข้อมูล `visualsearch_test` เอง จึงต้องมี PostgreSQL + pgvector ที่สร้างฐานข้อมูลได้ (ค่าเริ่มต้นคือ Docker ในเครื่อง ถ้าใช้ที่อื่นให้ตั้ง `TEST_DB_ADMIN_URL`)
+
+**วัดความแม่นยำ**
+
+```powershell
+python evaluate.py <โฟลเดอร์ query>                    # Top-1, Top-5, MRR และเวลา ผลอยู่ใน evaluation_results.csv
+python reembed.py                                      # สกัดเวกเตอร์ใหม่ทั้งคลังเมื่อเปลี่ยนการตั้งค่าโมเดล
+```
+
+**API**
+
+| Method | Path | ผู้ใช้ | หน้าที่ |
+|---|---|---|---|
+| GET | `/health` | – | ตรวจว่าบริการทำงาน |
+| POST | `/api/search` | ลูกค้า | ค้นหาด้วยภาพ + Hard Block + บันทึกประวัติ |
+| GET | `/api/parts/{part_id}` | ลูกค้า | รายละเอียดอะไหล่ |
+| POST | `/api/admin/login` | ผู้ดูแลระบบ | เข้าสู่ระบบ (JWT อายุ 8 ชั่วโมง) |
+| GET / PUT | `/api/admin/threshold` | ผู้ดูแลระบบ | อ่านและตั้งค่าเกณฑ์ความคล้าย |
+| POST | `/api/admin/parts` | ผู้ดูแลระบบ | เพิ่มอะไหล่และสกัดเวกเตอร์ |
+| GET | `/api/admin/logs` | ผู้ดูแลระบบ | ประวัติการค้นหาและ Hard Block |
+
+ไลบรารีโอเพนซอร์สและสัญญาอนุญาต: open_clip (MIT) · pgvector (PostgreSQL License) · FastAPI (MIT) · PyTorch (BSD-3)
+
+## 4. เอกสารของโครงงาน
+
+| เอกสาร | ไฟล์ใน repo | ฉบับหรือสถานะ |
+|---|---|---|
+| แบบเสนอโครงงาน | [docs/srs/proposal.pdf](docs/srs/proposal.pdf) | SE-02 ฉบับแก้ไขหลังสอบหัวข้อ |
+| SRS และ RTM | [docs/srs/SRS-T04.pdf](docs/srs/SRS-T04.pdf) · [.docx](docs/srs/SRS-T04.docx) | 1.0 · 26 พ.ย. 2569 · tag `srs-v1.0` (RTM อยู่ในบทที่ 7) |
+| เอกสารออกแบบ | `docs/design/` | ยังไม่ถึงกำหนด (SDD 1.0 ส่งก่อน ENGSE601 ครั้งที่ 4) |
+| V&V Profile | [docs/vv/00-vv-profile.md](docs/vv/00-vv-profile.md) | 24 พ.ย. 2569 |
+| วิเคราะห์กรณีความล้มเหลว (ครั้งที่ 1) | [docs/vv/01-case-analysis.pdf](docs/vv/01-case-analysis.pdf) | 24 พ.ย. 2569 |
+| V&V Strategy | [docs/vv/02-vv-strategy.md](docs/vv/02-vv-strategy.md) | 1.0 · 26 พ.ย. 2569 |
+| จุดตรวจ CP1–CP5 | [docs/vv/](docs/vv/) | CP1 ทบทวน SRS 8 ธ.ค. 2569 · CP2–CP5 ยังไม่ถึงกำหนด |
+| ผลเปรียบเทียบโมเดล | [experiments/model_comparison/](experiments/model_comparison/) | ผลเบื้องต้น 9 ตัวเลือก รอทำซ้ำกับชุดทดสอบที่ใหญ่ขึ้น (TC-MODEL-01) |
+
+## 5. การทำงานร่วมกันและการแจ้งข้อบกพร่อง
+
+- **branch หลัก:** `main`
+- **วิธีรวมโค้ด:** ตอนนี้ทำคนเดียวและ commit เข้า `main` โดยตรง ตั้งแต่ Sprint 2 จะทำงานใน branch แยก เช่น `feature/F-03-filter` แล้วเปิด pull request ก่อน merge ส่วนหลังบ้านและการเก็บภาพ (ระดับ 3 ใน V&V Strategy) ให้คนที่ 2 รีวิวก่อน merge
+- **CI ที่รันทุก pull request:** ยังไม่มี แผนคือใช้ GitHub Actions รัน pytest, ruff และ gitleaks
+- **แจ้งข้อบกพร่อง:** เปิด issue ติดป้าย `type:defect` กับป้ายความรุนแรงหนึ่งป้าย `severity:critical`, `severity:major` หรือ `severity:minor`
+- **รุ่นของเอกสาร:** ใช้ git tag เช่น `srs-v1.0`, `srs-v1.1`
