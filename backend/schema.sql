@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS system_settings (
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- ค่าเริ่มต้นจากผลการทดลองจริงใน SE01 (Empirical Threshold)
+-- ค่าเริ่มต้นตาม BRL-01 (0.8900 ปรับจาก 0.9241 ของ SE-01 หลังทดสอบ API · issue #23)
 INSERT INTO system_settings (setting_key, setting_value)
-VALUES ('similarity_threshold', '0.9241')
+VALUES ('similarity_threshold', '0.8900')
 ON CONFLICT (setting_key) DO NOTHING;

@@ -40,3 +40,4 @@ Thumbs.db
 .idea/
 
 uploads/
+backend/tests/_uploads/

@@ -1,7 +1,9 @@
 import os
 from contextlib import contextmanager
+
 import psycopg
 from pgvector.psycopg import register_vector
+
 
 def database_url() -> str:
     return os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/visualsearch")
@@ -42,4 +44,4 @@ def search_parts(conn, vec, k=5, pool=30):
 
 def get_threshold(conn) -> float:
     r = conn.execute("SELECT setting_value FROM system_settings WHERE setting_key='similarity_threshold'").fetchone()
-    return float(r[0]) if r else 0.9241
+    return float(r[0]) if r else 0.8900

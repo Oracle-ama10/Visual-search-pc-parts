@@ -1,0 +1,11 @@
+# แพ็กเกจสำหรับรันชุดทดสอบ (ใช้ตัวสกัดเวกเตอร์จำลอง FAKE_EMBED=1 จึงไม่ต้องติดตั้ง torch และ open_clip)
+fastapi
+psycopg[binary]
+pgvector
+numpy
+pillow
+python-multipart
+bcrypt
+PyJWT
+pytest
+httpx

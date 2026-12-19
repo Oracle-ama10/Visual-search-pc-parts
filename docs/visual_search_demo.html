@@ -222,7 +222,19 @@
   }
 
   function pct(score){ return Math.max(0,Math.min(100,(score-0.70)/0.30*100)); }
-  function imgUrl(p){ return base()+'/uploads/'+String(p||'').replace(/\\/g,'/'); }
+  function fileName(p){ return String(p||'').replace(/\\/g,'/').split('/').pop(); }
+  // ภาพคลังเปิดได้ทุกคน · ภาพค้นหาของลูกค้าต้องส่งโทเคนผู้ดูแลระบบ (DR-05, issue #21)
+  function imgUrl(p){ return base()+'/api/parts/images/'+encodeURIComponent(fileName(p)); }
+  async function loadQueryThumbs(){
+    const imgs = document.querySelectorAll('img[data-q]');
+    for (const im of imgs){
+      try{
+        const r = await fetch(base()+'/api/admin/queries/'+encodeURIComponent(im.dataset.q),{headers:authH()});
+        if(!r.ok) throw new Error(r.status);
+        im.src = URL.createObjectURL(await r.blob());
+      }catch(e){ im.style.visibility='hidden'; }
+    }
+  }
 
   function renderResult(el, data){
     if(!data){ el.innerHTML='<div class="empty">ยังไม่มีผล</div>'; return; }
@@ -301,11 +313,12 @@
       $('logTotal').textContent = d.total; $('logBlocked').textContent = d.hard_blocked;
       const rows = (d.items||[]).map(function(it){
         const t = new Date(it.searched_at); const ts = isNaN(t)?esc(it.searched_at):t.toLocaleString('th-TH',{hour12:false});
-        return '<tr><td>'+ts+'</td><td><img class="logthumb" alt="" src="'+esc(imgUrl(it.query_image))+'" onerror="this.style.visibility=\'hidden\'"></td>'+
+        return '<tr><td>'+ts+'</td><td><img class="logthumb" alt="" data-q="'+esc(fileName(it.query_image))+'"></td>'+
                '<td>'+fmt(it.top1_score)+'</td><td><span class="badge '+(it.is_hard_blocked?'bad':'ok')+'">'+(it.is_hard_blocked?'ถูกบล็อก':'ผ่าน')+'</span></td>'+
                '<td>'+it.result_count+'</td><td>'+it.latency_ms+'</td></tr>';
       });
       $('logBody').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="6" class="note">ยังไม่มีบันทึก</td></tr>';
+      loadQueryThumbs();
     }catch(e){ banner(e.message); }
   }
 
