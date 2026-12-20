@@ -1,6 +1,11 @@
 """นำภาพใน gallery/ (ชื่อไฟล์แบบ GPU_01_front.jpg) เข้าฐานข้อมูล: python ingest_gallery.py ../gallery"""
-import sys, os, glob, shutil
+import glob
+import os
+import shutil
+import sys
+
 from PIL import Image
+
 import embedder
 from db import get_conn
 
@@ -29,7 +34,8 @@ with get_conn() as c:
                             (item_id, category_of(item_id))).fetchone()[0]
         rel = os.path.join("parts", f"{item_id}__{os.path.basename(f)}")
         if c.execute("SELECT 1 FROM part_images WHERE image_path=%s", (rel,)).fetchone():
-            skipped += 1; continue
+            skipped += 1
+            continue
         shutil.copy(f, os.path.join(UPLOAD_DIR, rel))
         n = c.execute("SELECT count(*)+1 FROM part_images WHERE part_id=%s", (pid,)).fetchone()[0]
         iid = c.execute("INSERT INTO part_images(part_id,image_path,view_order) VALUES (%s,%s,%s) RETURNING image_id",

@@ -1,4 +1,7 @@
-﻿import os, psycopg
+﻿import os
+
+import psycopg
+
 c = psycopg.connect(os.environ["DATABASE_URL"])
 c.execute(open("schema.sql", encoding="utf-8").read())
 c.commit()

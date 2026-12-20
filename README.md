@@ -9,8 +9,9 @@
 - **ผู้ใช้หลัก:** ลูกค้า (ผู้ซื้อ ช่างซ่อม ผู้ขายอะไหล่มือสอง ใช้งานโดยไม่ต้องเข้าสู่ระบบ) และผู้ดูแลระบบ
 - **หน่วยงานหรือผู้ใช้จริงที่ร่วมโครงงาน:** ยังไม่มีหน่วยงานร่วมอย่างเป็นทางการ วางแผนชวนร้านคอมพิวเตอร์และนักศึกษามาทำ UAT ช่วง ก.พ. 2570 (ยังไม่ได้ยืนยัน)
 - **สถานะตอนนี้:** ปลาย Sprint 1 (Core Pipeline & Vector Indexing)
-  - เสร็จแล้ว: ฐานข้อมูล 6 ตารางบน Neon พร้อมดัชนี HNSW (cosine) และ `model_version` · นำเข้าคลังภาพตั้งต้น 32 ภาพจากอะไหล่ 28 ชิ้น · API 8 จุด (ค้นหาพร้อม Hard Block, รายละเอียดอะไหล่, เข้าสู่ระบบด้วย JWT, อ่านและตั้งเกณฑ์, เพิ่มอะไหล่พร้อมสกัดเวกเตอร์, ประวัติการค้นหา, health) · เปรียบเทียบโมเดลเบื้องต้น 9 ตัวเลือก · ตั้งค่าโมเดลเป็น `ViT-B-32-quickgelu` · SRS ฉบับ 1.1
-  - ยังไม่เริ่ม: หน้าเว็บ React (Sprint 2), แก้ไข ลบ และแสดงรายการอะไหล่, กรองหมวดหมู่และราคา, การตรวจ `model_version` ก่อนค้นหา
+  - เสร็จแล้ว: ฐานข้อมูล 6 ตารางบน Neon พร้อมดัชนี HNSW (cosine) และ `model_version` · นำเข้าคลังภาพตั้งต้น 32 ภาพจากอะไหล่ 28 ชิ้น · API 8 จุด (ค้นหาพร้อม Hard Block, รายละเอียดอะไหล่, เข้าสู่ระบบด้วย JWT, อ่านและตั้งเกณฑ์, เพิ่มอะไหล่พร้อมสกัดเวกเตอร์, ประวัติการค้นหา, health) · เปรียบเทียบโมเดลเบื้องต้น 9 ตัวเลือก · SRS ฉบับ 1.1 · ร่างเอกสารออกแบบ (SDD) ฉบับ 0.2 · CI ตรวจ Ruff และ pytest ทุก pull request
+  - ยังไม่เริ่ม: หน้าเว็บ React (Sprint 2), แก้ไข ลบ และแสดงรายการอะไหล่, กรองหมวดหมู่และราคา
+  - ข้อบกพร่องที่เปิดอยู่: โค้ดยังโหลดโมเดล `ViT-B-32` ไม่ใช่ `ViT-B-32-quickgelu` ตาม CON-02 ([#22](https://github.com/Oracle-ama10/Visual-search-pc-parts/issues/22)) และการค้นหายังไม่ตรวจ `model_version` ([#26](https://github.com/Oracle-ama10/Visual-search-pc-parts/issues/26))
 - **ระบบที่ deploy แล้ว:** ยังไม่มี (ตอนนี้รัน API บนเครื่องผู้พัฒนาและต่อฐานข้อมูลบน Neon)
 
 ## 2. ทีมและหน้าที่
@@ -46,7 +47,7 @@ pip install -r requirements.txt
 
 # ตั้งค่าตัวแปรสำหรับหน้าต่างนี้ (รายชื่อตัวแปรทั้งหมดอยู่ใน .env.example ห้าม commit ค่าจริง)
 $env:DATABASE_URL = "postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require"
-$env:JWT_SECRET   = "ข้อความสุ่มยาวอย่างน้อย 32 ตัวอักษร"
+$env:JWT_SECRET   = "ข้อความสุ่มยาวอย่างน้อย 32 ตัวอักษร"   # ถ้าไม่ตั้ง โหมดพัฒนาจะสุ่มให้ชั่วคราว ส่วน APP_ENV=production จะไม่เริ่มบริการ
 
 python apply_schema.py                                 # สร้างตาราง ครั้งแรกครั้งเดียว
 python ingest_gallery.py <โฟลเดอร์ gallery>             # นำภาพเข้าคลังและสกัดเวกเตอร์
@@ -60,7 +61,8 @@ uvicorn main:app --reload                              # เปิด http://127
 
 ```powershell
 cd backend
-pytest -q tests        # 8 กรณี ใช้ตัวสกัดเวกเตอร์จำลอง ไม่ต้องโหลดโมเดล
+pip install -r requirements-test.txt
+pytest -q tests        # 16 กรณี ใช้ตัวสกัดเวกเตอร์จำลอง ไม่ต้องโหลดโมเดล
 ```
 
 ชุดทดสอบสร้างและลบฐานข้อมูล `visualsearch_test` เอง จึงต้องมี PostgreSQL + pgvector ที่สร้างฐานข้อมูลได้ (ค่าเริ่มต้นคือ Docker ในเครื่อง ถ้าใช้ที่อื่นให้ตั้ง `TEST_DB_ADMIN_URL`)
@@ -69,7 +71,6 @@ pytest -q tests        # 8 กรณี ใช้ตัวสกัดเวก�
 
 ```powershell
 python evaluate.py <โฟลเดอร์ query>                    # Top-1, Top-5, MRR และเวลา ผลอยู่ใน evaluation_results.csv
-python reembed.py                                      # สกัดเวกเตอร์ใหม่ทั้งคลังเมื่อเปลี่ยนการตั้งค่าโมเดล
 ```
 
 **API**
@@ -81,8 +82,10 @@ python reembed.py                                      # สกัดเวก�
 | GET | `/api/parts/{part_id}` | ลูกค้า | รายละเอียดอะไหล่ |
 | POST | `/api/admin/login` | ผู้ดูแลระบบ | เข้าสู่ระบบ (JWT อายุ 8 ชั่วโมง) |
 | GET / PUT | `/api/admin/threshold` | ผู้ดูแลระบบ | อ่านและตั้งค่าเกณฑ์ความคล้าย |
+| GET | `/api/parts/images/{name}` | ลูกค้า | ภาพในคลังอะไหล่ |
 | POST | `/api/admin/parts` | ผู้ดูแลระบบ | เพิ่มอะไหล่และสกัดเวกเตอร์ |
 | GET | `/api/admin/logs` | ผู้ดูแลระบบ | ประวัติการค้นหาและ Hard Block |
+| GET | `/api/admin/queries/{name}` | ผู้ดูแลระบบ | ภาพค้นหาของลูกค้า (DR-05) |
 
 ไลบรารีโอเพนซอร์สและสัญญาอนุญาต: open_clip (MIT) · pgvector (PostgreSQL License) · FastAPI (MIT) · PyTorch (BSD-3)
 
@@ -92,7 +95,7 @@ python reembed.py                                      # สกัดเวก�
 |---|---|---|
 | แบบเสนอโครงงาน | [docs/srs/proposal.pdf](docs/srs/proposal.pdf) | SE-02 ฉบับแก้ไขหลังสอบหัวข้อ |
 | SRS และ RTM | [docs/srs/SRS-T04.pdf](docs/srs/SRS-T04.pdf) · [.docx](docs/srs/SRS-T04.docx) | 1.1 · 10 ธ.ค. 2569 · tag `srs-v1.1` แก้ตามผลทบทวน CP1 (ฉบับ 1.0 อยู่ที่ tag `srs-v1.0`) · RTM อยู่ในบทที่ 7 |
-| เอกสารออกแบบ | `docs/design/` | ยังไม่ถึงกำหนด (SDD 1.0 ส่งก่อน ENGSE601 ครั้งที่ 4) |
+| เอกสารออกแบบ (SDD) | [docs/design/SDD-T04.pdf](docs/design/SDD-T04.pdf) · [.docx](docs/design/SDD-T04.docx) | 0.2 · 20 ธ.ค. 2569 ร่างสถาปัตยกรรม (D08-A) บท 2 และ 3.1–3.3 · [ผล walkthrough](docs/design/walkthrough-d08a.md) · ฉบับ 1.0 ส่ง 29 ธ.ค. 2569 |
 | V&V Profile | [docs/vv/00-vv-profile.md](docs/vv/00-vv-profile.md) | 24 พ.ย. 2569 |
 | วิเคราะห์กรณีความล้มเหลว (ครั้งที่ 1) | [docs/vv/01-case-analysis.pdf](docs/vv/01-case-analysis.pdf) | 24 พ.ย. 2569 |
 | V&V Strategy | [docs/vv/02-vv-strategy.md](docs/vv/02-vv-strategy.md) | 1.0 · 26 พ.ย. 2569 |
@@ -101,8 +104,10 @@ python reembed.py                                      # สกัดเวก�
 
 ## 5. การทำงานร่วมกันและการแจ้งข้อบกพร่อง
 
-- **branch หลัก:** `main`
-- **วิธีรวมโค้ด:** ตอนนี้ทำคนเดียวและ commit เข้า `main` โดยตรง ตั้งแต่ Sprint 2 จะทำงานใน branch แยก เช่น `feature/F-03-filter` แล้วเปิด pull request ก่อน merge ส่วนหลังบ้านและการเก็บภาพ (ระดับ 3 ใน V&V Strategy) ให้คนที่ 2 รีวิวก่อน merge
-- **CI ที่รันทุก pull request:** ยังไม่มี แผนคือใช้ GitHub Actions รัน pytest, ruff และ gitleaks
+- **branch หลัก:** `main` ห้าม push ตรง
+- **วิธีรวมโค้ด:** ทำงานใน branch แยก เช่น `feature/F-03-filter` หรือ `fix/21-uploads` แล้วเปิด pull request เข้า `main` ต้องผ่าน CI และมีผู้รีวิวกด Approve อย่างน้อย 1 คนจึง merge ได้ · ทีมนี้มีผู้พัฒนาคนเดียว ผู้รีวิวคือคู่จากทีมอื่นใน ENGSE601 ครั้งที่ 3 ซึ่งเชิญเป็น collaborator เพื่อรีวิวและ Approve เท่านั้น ไม่ push โค้ด · ส่วนหลังบ้านและการเก็บภาพ (ระดับ 3 ใน V&V Strategy) ต้องรีวิวทุกครั้ง
+- **ความเห็นในการรีวิว:** ขึ้นต้นด้วย `[ต้องแก้]` `[ถาม]` หรือ `[เสนอ]` เจ้าของ PR แก้หรือตอบทุกข้อก่อน merge
+- **CI ที่รันทุก pull request:** [.github/workflows/lint.yml](.github/workflows/lint.yml) มี 2 งาน คือ `lint` รัน Ruff ตามกฎใน [ruff.toml](ruff.toml) (ไม่พบปัญหา และความซับซ้อนของฟังก์ชันไม่เกิน 10) และ `test` รัน pytest กับ PostgreSQL + pgvector ต้องผ่านทั้งหมด (NFR-10) · ตรวจในเครื่องได้ด้วย `ruff check backend`
 - **แจ้งข้อบกพร่อง:** เปิด issue ติดป้าย `type:defect` กับป้ายความรุนแรงหนึ่งป้าย `severity:critical`, `severity:major` หรือ `severity:minor`
-- **รุ่นของเอกสาร:** ใช้ git tag เช่น `srs-v1.0`, `srs-v1.1`
+- **ขอเปลี่ยน SRS ระหว่างออกแบบ:** เปิด issue ติดป้าย `type:change` บอกข้อที่แก้ เหตุผล และส่วนของแบบที่กระทบ (SRS ฉบับ 1.1 เป็น baseline)
+- **รุ่นของเอกสาร:** ใช้ git tag เช่น `srs-v1.0`, `srs-v1.1`, `sdd-v1.0`

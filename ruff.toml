@@ -1,0 +1,19 @@
+# Ruff: linter ของโครงงาน (D09 ENGSE601) ตรวจเฉพาะโค้ดระบบใน backend/
+# ใช้ในเครื่อง:  ruff check backend     ใน CI: .github/workflows/lint.yml
+target-version = "py311"
+line-length = 120
+src = ["backend"]
+include = ["backend/**/*.py"]
+extend-exclude = ["experiments", "backend/tests/_uploads"]
+
+[lint]
+# E/W รูปแบบ · F ข้อผิดพลาดที่ตรวจได้ (ตัวแปรไม่ได้ใช้ ชื่อไม่มี) · I เรียง import
+# B จุดเสี่ยงบั๊ก (flake8-bugbear) · C90 ความซับซ้อนของฟังก์ชัน
+select = ["E", "W", "F", "I", "B", "C90"]
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.flake8-bugbear]
+# FastAPI ใช้ฟังก์ชันเหล่านี้เป็นค่าเริ่มต้นของพารามิเตอร์ตามที่ออกแบบไว้
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Form", "fastapi.Header"]

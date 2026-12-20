@@ -1,5 +1,10 @@
-import os, sys, pathlib
-import psycopg, pytest
+import os
+import pathlib
+import sys
+
+import psycopg
+import pytest
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 os.environ["FAKE_EMBED"] = "1"
 BASE = os.getenv("TEST_DB_ADMIN_URL", "postgresql://postgres:postgres@localhost:5432/postgres")
@@ -20,5 +25,6 @@ def test_database():
 @pytest.fixture()
 def client():
     from fastapi.testclient import TestClient
+
     import main
     return TestClient(main.app)

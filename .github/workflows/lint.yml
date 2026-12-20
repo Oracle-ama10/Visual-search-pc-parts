@@ -1,0 +1,44 @@
+# ตรวจทุก pull request ก่อน merge (D09 ของรายวิชา ENGSE601)
+# quality gate: Ruff ต้องไม่พบปัญหา · pytest ต้องผ่านทั้งหมด (NFR-10)
+name: lint
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install ruff==0.16.9
+      - name: Ruff (quality gate)
+        run: ruff check backend --output-format=github
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DB_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements-test.txt
+      - run: pip install -r backend/requirements-test.txt
+      - name: pytest
+        working-directory: backend
+        run: pytest -q tests
