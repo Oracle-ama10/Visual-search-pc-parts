@@ -1,0 +1,694 @@
+# สเปก API ของระบบค้นหาอะไหล่คอมพิวเตอร์มือสองด้วยรูปภาพ · ทีม T04 · ENGSE601 ภาค 2/2569
+# สเปกฉบับเต็มของหัวข้อ 6.2 ในเอกสารออกแบบ (SDD-T04) ฉบับ 1.0
+#
+# x-requirements  ความต้องการใน SRS ฉบับ 1.2 ที่ operation นี้รองรับ
+# x-roles         บทบาทที่เรียกได้ ตรงกับตารางสิทธิ์ใน SRS ภาคผนวก ค
+# x-status        สภาพโค้ดที่ commit dfd7cb4: done = ตรงกับสเปก · partial = มีแล้วแต่ยังไม่ครบ · planned = ยังไม่มี
+# x-gap           สิ่งที่โค้ดยังต่างจากสเปก
+#
+# ทุก operation ใต้ /api/admin ยกเว้น /api/admin/login ต้องส่ง JWT และตอบ 401 UNAUTHORIZED เมื่อโทเคนใช้ไม่ได้
+# รูปแบบข้อผิดพลาด Error ใช้กับทุก operation ตอนนี้โค้ดยังตอบแบบ {"detail": "..."} ของ FastAPI
+openapi: 3.1.0
+info:
+  title: Visual Search for Used Computer Parts API
+  version: "1.0"
+  summary: API ค้นหาอะไหล่คอมพิวเตอร์มือสองด้วยรูปภาพ
+  description: |
+    อ้างอิง SRS-T04 ฉบับ 1.2 และเอกสารออกแบบ SDD-T04 ฉบับ 1.0
+
+    - เวลาเป็น ISO 8601 พร้อมเขตเวลา หน้าเว็บแปลงเป็นเวลาไทยและปีพุทธศักราช (UI-07)
+    - คะแนนความคล้ายคลึงเป็นทศนิยม 4 ตำแหน่ง ช่วง 0–1 (UI-03, BRL-01)
+    - ภาพรับเฉพาะ JPG และ PNG ไม่เกิน 10 MB ต่อไฟล์ (BRL-03)
+servers:
+  - url: http://127.0.0.1:8000
+    description: เครื่องผู้พัฒนา (uvicorn)
+tags:
+  - { name: search, description: ค้นหาด้วยภาพและตัดผลด้วยเกณฑ์ (F-01) }
+  - { name: catalog, description: รายละเอียดและภาพอะไหล่ (F-03) }
+  - { name: auth, description: เข้าสู่ระบบและตรวจสิทธิ์ผู้ดูแลระบบ (F-04) }
+  - { name: inventory, description: จัดการคลังอะไหล่ ภาพ และเวกเตอร์ (F-05) }
+  - { name: settings_reports, description: ค่าเกณฑ์ ประวัติ รายงาน และการลบภาพค้นหา (F-06) }
+  - { name: core, description: ตรวจความพร้อมของบริการ }
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [core]
+      operationId: health
+      summary: ตรวจความพร้อมของบริการและฐานข้อมูล
+      security: []
+      x-requirements: [NFR-09]
+      x-roles: [ทุกคน]
+      x-status: partial
+      x-gap: ถ้าต่อฐานข้อมูลไม่ได้ โค้ดตอบ 500 แทน 503
+      responses:
+        "200":
+          description: บริการและฐานข้อมูลพร้อม
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+              example: { status: ok, embeddings: 32 }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+  /api/search:
+    post:
+      tags: [search]
+      operationId: searchByImage
+      summary: ค้นหาอะไหล่ด้วยภาพ
+      description: |
+        หน้าเว็บส่งเฉพาะส่วนของภาพในกรอบครอบตัด หรือทั้งภาพถ้าลูกค้าไม่ปรับกรอบ (FR-02.02, FR-02.03)
+        เงื่อนไขกรองใช้ก่อนจัดอันดับ และเกณฑ์ตรวจกับคะแนนอันดับ 1 ของอะไหล่ที่ตรงเงื่อนไข (BRL-01)
+        ทุกครั้งที่ค้นหาเสร็จ API บันทึกประวัติ 1 แถวโดยไม่เก็บตัวตนลูกค้า (FR-06.04, DR-02)
+      security: []
+      x-requirements: [FR-01.01, FR-01.03, FR-01.04, FR-01.05, FR-01.06, FR-01.07, FR-01.08, FR-02.04, FR-03.01, FR-03.02, FR-03.03, FR-03.04, FR-03.08, FR-06.04, BRL-01, BRL-02, BRL-03, BRL-05, NFR-01, DR-02]
+      x-roles: [ลูกค้า, ผู้ดูแลระบบ]
+      x-status: partial
+      x-gap: ยังไม่มีการกรอง (category, min_price, max_price) · ยังไม่มีฟิลด์ outcome · ยังไม่ตรวจ model_version (#26)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/SearchRequest" }
+      responses:
+        "200":
+          description: ค้นหาสำเร็จ ดูผลจาก outcome
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchResult" }
+              examples:
+                hardBlocked:
+                  summary: ตัดผลเพราะคะแนนอันดับ 1 ต่ำกว่าเกณฑ์ (FR-01.07)
+                  value: { outcome: hard_blocked, is_hard_blocked: true, top1_score: 0.8681, threshold: 0.89, latency_ms: 420, results: [], fallback_message: ไม่พบอะไหล่ที่ตรงกัน ลองถ่ายภาพใหม่หรือครอบเฉพาะชิ้น }
+                noFilterMatch:
+                  summary: ไม่มีอะไหล่ตามเงื่อนไขกรอง (FR-03.08)
+                  value: { outcome: no_filter_match, is_hard_blocked: false, top1_score: null, threshold: 0.89, latency_ms: 390, results: [], fallback_message: ไม่มีอะไหล่ตามเงื่อนไขที่เลือก }
+        "400": { $ref: "#/components/responses/InvalidImage" }
+        "413": { $ref: "#/components/responses/ImageTooLarge" }
+        "422":
+          description: PRICE_RANGE_INVALID ช่วงราคากลับด้านหรือติดลบ (FR-03.04) · VALIDATION_ERROR ไม่มีไฟล์หรือหมวดไม่อยู่ใน BRL-04
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: PRICE_RANGE_INVALID, message: ราคาต่ำสุดต้องไม่มากกว่าราคาสูงสุด และต้องไม่ติดลบ } }
+        "503":
+          description: MODEL_VERSION_MISMATCH รุ่นโมเดลของคลังไม่ตรงกับภาพค้นหา (FR-01.08) · DATABASE_UNAVAILABLE ต่อฐานข้อมูลไม่ได้
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: MODEL_VERSION_MISMATCH, message: ระบบยังไม่พร้อมให้บริการ } }
+
+  /api/parts/{part_id}:
+    parameters: [{ $ref: "#/components/parameters/PartId" }]
+    get:
+      tags: [catalog]
+      operationId: getPart
+      summary: รายละเอียดอะไหล่พร้อมภาพทุกมุม
+      security: []
+      x-requirements: [FR-03.05, FR-03.06, FR-03.07]
+      x-roles: [ลูกค้า, ผู้ดูแลระบบ]
+      x-status: partial
+      x-gap: รหัสที่ไม่ใช่ UUID ตอบ 500 แทน 404 · images ยังเป็นรายการ path ไม่มี image_id
+      responses:
+        "200":
+          description: รายละเอียดอะไหล่
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PartDetail" }
+        "404": { $ref: "#/components/responses/PartNotFound" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+  /api/parts/images/{name}:
+    parameters: [{ $ref: "#/components/parameters/ImageName" }]
+    get:
+      tags: [catalog]
+      operationId: getPartImage
+      summary: ไฟล์ภาพอะไหล่ในคลัง
+      security: []
+      x-requirements: [FR-03.01, FR-03.05, DR-05]
+      x-roles: [ลูกค้า, ผู้ดูแลระบบ]
+      x-status: done
+      responses:
+        "200": { $ref: "#/components/responses/ImageFile" }
+        "404": { $ref: "#/components/responses/ImageNotFound" }
+
+  /api/admin/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: เข้าสู่ระบบหลังบ้าน
+      description: ข้อความผิดพลาดเหมือนกันทุกกรณี ไม่บอกว่าอีเมล รหัสผ่าน หรือสถานะบัญชีผิด (FR-04.02, FR-04.03)
+      security: []
+      x-requirements: [FR-04.01, FR-04.02, FR-04.03, FR-04.08, NFR-04]
+      x-roles: [ทุกคน]
+      x-status: partial
+      x-gap: ยังไม่ระงับเมื่อใส่รหัสผิด 5 ครั้งใน 5 นาที (FR-04.08)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: ออกโทเคน JWT อายุ 8 ชั่วโมง
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Token" }
+        "401":
+          description: LOGIN_FAILED อีเมลหรือรหัสผ่านไม่ถูกต้อง หรือบัญชีไม่ active
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: LOGIN_FAILED, message: อีเมลหรือรหัสผ่านไม่ถูกต้อง } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429":
+          description: LOGIN_LOCKED ใส่รหัสผิด 5 ครั้งใน 5 นาที ระงับ 10 นาที (FR-04.08)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: LOGIN_LOCKED, message: "เข้าสู่ระบบได้อีกครั้งเวลา 14:30 น.", details: { retry_at: "2027-01-10T14:30:00+07:00" } } }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+  /api/admin/parts:
+    get:
+      tags: [inventory]
+      operationId: listParts
+      summary: รายการอะไหล่ในคลัง หน้าละ 20 รายการ
+      x-requirements: [FR-05.04, FR-04.04, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: planned
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+      responses:
+        "200":
+          description: รายการอะไหล่พร้อมจำนวนภาพ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PartPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+    post:
+      tags: [inventory]
+      operationId: createPart
+      summary: เพิ่มอะไหล่พร้อมภาพและสกัดเวกเตอร์
+      description: บันทึกข้อมูล ภาพ และเวกเตอร์ทุกภาพใน transaction เดียว ถ้าภาพใดใช้ไม่ได้ให้ยกเลิกทั้งรายการ
+      x-requirements: [FR-05.01, FR-05.02, FR-05.03, FR-04.04, BRL-03, BRL-04, BRL-05, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: partial
+      x-gap: ยังไม่ตรวจหมวดตาม BRL-04 ชื่อว่าง และราคาหรือจำนวนติดลบ · ไฟล์ภาพที่เขียนแล้วไม่ถูกลบเมื่อบันทึกล้มเหลว
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/PartCreate" }
+      responses:
+        "200":
+          description: บันทึกแล้ว และค้นพบได้ในการค้นหาครั้งถัดไป
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PartSaved" }
+        "400": { $ref: "#/components/responses/InvalidImage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/ImageTooLarge" }
+        "422":
+          description: IMAGE_REQUIRED ไม่มีภาพแนบ (FR-05.02) · VALIDATION_ERROR ข้อมูลไม่ถูกต้อง (FR-05.03)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: VALIDATION_ERROR, message: ข้อมูลไม่ถูกต้อง, details: { price: ราคาต้องไม่ติดลบ } } }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+  /api/admin/parts/{part_id}:
+    parameters: [{ $ref: "#/components/parameters/PartId" }]
+    patch:
+      tags: [inventory]
+      operationId: updatePart
+      summary: แก้ไขข้อมูลอะไหล่
+      x-requirements: [FR-05.03, FR-05.05, FR-04.04, BRL-04, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: planned
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PartUpdate" }
+      responses:
+        "200":
+          description: ค่าใหม่ ใช้ในผลค้นหาครั้งถัดไป
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PartDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/PartNotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+    delete:
+      tags: [inventory]
+      operationId: deletePart
+      summary: ลบอะไหล่ ภาพ และเวกเตอร์ทั้งหมดของอะไหล่นั้น
+      x-requirements: [FR-05.07, UI-05, FR-04.04, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: planned
+      responses:
+        "204": { description: ลบแล้ว }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/PartNotFound" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+  /api/admin/parts/{part_id}/images:
+    parameters: [{ $ref: "#/components/parameters/PartId" }]
+    post:
+      tags: [inventory]
+      operationId: addPartImages
+      summary: เพิ่มภาพของอะไหล่และสกัดเวกเตอร์
+      x-requirements: [FR-05.02, FR-05.06, FR-04.04, BRL-03, BRL-05, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: planned
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/ImageUpload" }
+      responses:
+        "200":
+          description: เพิ่มภาพและเวกเตอร์แล้ว
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PartSaved" }
+        "400": { $ref: "#/components/responses/InvalidImage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/PartNotFound" }
+        "413": { $ref: "#/components/responses/ImageTooLarge" }
+        "422":
+          description: IMAGE_REQUIRED ไม่มีภาพแนบ (FR-05.02)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: IMAGE_REQUIRED, message: ต้องแนบภาพอย่างน้อย 1 ภาพ } }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+  /api/admin/parts/{part_id}/images/{image_id}:
+    parameters:
+      - $ref: "#/components/parameters/PartId"
+      - { name: image_id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [inventory]
+      operationId: deletePartImage
+      summary: ลบภาพและเวกเตอร์ของภาพนั้น
+      x-requirements: [FR-05.03, FR-05.06, UI-05, FR-04.04, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: planned
+      responses:
+        "204": { description: ลบแล้ว }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/ImageNotFound" }
+        "409":
+          description: LAST_IMAGE ลบแล้วอะไหล่จะไม่เหลือภาพ (FR-05.03)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: LAST_IMAGE, message: อะไหล่ต้องมีภาพอย่างน้อย 1 ภาพ } }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+  /api/admin/threshold:
+    get:
+      tags: [settings_reports]
+      operationId: getThreshold
+      summary: อ่านค่าเกณฑ์ความคล้ายคลึง
+      x-requirements: [FR-06.01, FR-04.04, BRL-01, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: done
+      responses:
+        "200":
+          description: ค่าเกณฑ์ปัจจุบัน
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Threshold" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+    put:
+      tags: [settings_reports]
+      operationId: setThreshold
+      summary: บันทึกค่าเกณฑ์ใหม่ พร้อมผู้แก้ไขและเวลา
+      x-requirements: [FR-06.02, FR-06.03, FR-04.04, BRL-01, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: partial
+      x-gap: ทศนิยมเกิน 4 ตำแหน่งถูกปัดเศษแทนการปฏิเสธ (FR-06.03)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ThresholdUpdate" }
+      responses:
+        "200":
+          description: ใช้กับการค้นหาครั้งถัดไป
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Threshold" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422":
+          description: THRESHOLD_INVALID อยู่นอกช่วง 0.0000–1.0000 หรือทศนิยมเกิน 4 ตำแหน่ง ค่าเดิมไม่เปลี่ยน
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: THRESHOLD_INVALID, message: ค่าเกณฑ์ต้องอยู่ระหว่าง 0.0000 ถึง 1.0000 และมีทศนิยมไม่เกิน 4 ตำแหน่ง } }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+  /api/admin/logs:
+    get:
+      tags: [settings_reports]
+      operationId: listSearchLogs
+      summary: ประวัติการค้นหา เรียงจากล่าสุด
+      x-requirements: [FR-06.05, FR-06.06, FR-03.08, FR-04.04, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: partial
+      x-gap: ยังไม่มีฟิลด์ outcome จึงแยก "ไม่มีผลตามตัวกรอง" ออกจาก Hard Block ไม่ได้
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+        - { name: blocked_only, in: query, schema: { type: boolean, default: false }, description: เฉพาะรายการ Hard Block (FR-06.06) }
+      responses:
+        "200":
+          description: ประวัติการค้นหา
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+  /api/admin/queries/{name}:
+    parameters: [{ $ref: "#/components/parameters/ImageName" }]
+    get:
+      tags: [settings_reports]
+      operationId: getQueryImage
+      summary: ไฟล์ภาพค้นหาของลูกค้า
+      x-requirements: [DR-05, FR-04.04, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: done
+      responses:
+        "200": { $ref: "#/components/responses/ImageFile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/ImageNotFound" }
+
+  /api/admin/reports/summary:
+    get:
+      tags: [settings_reports]
+      operationId: getReportSummary
+      summary: จำนวนการค้นหาและร้อยละของ Hard Block ตามช่วงวันที่
+      x-requirements: [FR-06.07, FR-06.08, FR-04.04, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: planned
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: สรุปตามช่วงวันที่ นับตามเวลาประเทศไทย
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422":
+          description: DATE_RANGE_INVALID วันเริ่มต้นอยู่หลังวันสิ้นสุด (FR-06.08)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { code: DATE_RANGE_INVALID, message: วันเริ่มต้นต้องไม่อยู่หลังวันสิ้นสุด } }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+  /api/admin/search-data:
+    delete:
+      tags: [settings_reports]
+      operationId: deleteSearchData
+      summary: ลบภาพค้นหาและประวัติการค้นหาทั้งหมด ไม่ลบภาพในคลัง
+      x-requirements: [DR-04, FR-04.04, NFR-05]
+      x-roles: [ผู้ดูแลระบบ]
+      x-status: planned
+      responses:
+        "200":
+          description: จำนวนที่ลบ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeletedCount" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: โทเคนจาก POST /api/admin/login อายุ 8 ชั่วโมง ใช้ได้เฉพาะบัญชี active
+
+  parameters:
+    PartId: { name: part_id, in: path, required: true, description: รหัสอะไหล่, schema: { type: string, format: uuid } }
+    ImageName: { name: name, in: path, required: true, description: ชื่อไฟล์เท่านั้น ไม่รับ path, schema: { type: string } }
+
+  responses:
+    ImageFile:
+      description: ไฟล์ภาพ
+      content:
+        image/jpeg: {}
+        image/png: {}
+    InvalidImage:
+      description: INVALID_IMAGE ไม่ใช่ภาพ JPG หรือ PNG ที่อ่านได้ (FR-01.03, FR-05.02)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: INVALID_IMAGE, message: "รับเฉพาะไฟล์ภาพ .jpg หรือ .png", details: { file: photo.gif } } }
+    ImageTooLarge:
+      description: IMAGE_TOO_LARGE ไฟล์ใหญ่เกิน 10 MB (FR-01.04, BRL-03)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: IMAGE_TOO_LARGE, message: ไฟล์ภาพต้องมีขนาดไม่เกิน 10 MB } }
+    PartNotFound:
+      description: PART_NOT_FOUND ไม่พบอะไหล่ รวมถึงรหัสที่ผิดรูปแบบ (FR-03.07)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: PART_NOT_FOUND, message: ไม่พบสินค้า } }
+    ImageNotFound:
+      description: IMAGE_NOT_FOUND ไม่พบไฟล์ภาพ
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: IMAGE_NOT_FOUND, message: ไม่พบไฟล์ภาพ } }
+    Unauthorized:
+      description: UNAUTHORIZED ไม่มีโทเคน โทเคนผิดหรือหมดอายุ หรือบัญชี inactive (FR-04.04)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: UNAUTHORIZED, message: กรุณาเข้าสู่ระบบใหม่ } }
+    ValidationError:
+      description: VALIDATION_ERROR ข้อมูลไม่ถูกต้อง ระบุช่องที่ผิดใน details
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: VALIDATION_ERROR, message: ข้อมูลไม่ถูกต้อง, details: { name: ต้องกรอกชื่อรุ่น } } }
+    DatabaseUnavailable:
+      description: DATABASE_UNAVAILABLE ต่อฐานข้อมูลไม่ได้
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: DATABASE_UNAVAILABLE, message: ระบบยังไม่พร้อมให้บริการ } }
+
+  schemas:
+    Category: { type: string, enum: [GPU, Mainboard, RAM, CPU, Cooler, Storage], description: 6 หมวดตาม BRL-04 }
+    Score: { type: number, minimum: 0, maximum: 1, multipleOf: 0.0001 }
+    Outcome:
+      type: string
+      enum: [matched, hard_blocked, no_filter_match]
+      description: matched = มีผล · hard_blocked = ต่ำกว่าเกณฑ์หรือคลังว่าง · no_filter_match = ไม่มีอะไหล่ตามตัวกรอง
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [INVALID_IMAGE, IMAGE_TOO_LARGE, IMAGE_REQUIRED, IMAGE_NOT_FOUND, LAST_IMAGE, PART_NOT_FOUND, PRICE_RANGE_INVALID, VALIDATION_ERROR, THRESHOLD_INVALID, DATE_RANGE_INVALID, LOGIN_FAILED, LOGIN_LOCKED, UNAUTHORIZED, MODEL_VERSION_MISMATCH, DATABASE_UNAVAILABLE]
+            message: { type: string, description: ข้อความภาษาไทยสำหรับผู้ใช้ (UI-02) }
+            details: { type: object, additionalProperties: true }
+    Health:
+      type: object
+      required: [status, embeddings]
+      properties:
+        status: { type: string, const: ok }
+        embeddings: { type: integer, minimum: 0, description: จำนวนเวกเตอร์ในคลัง }
+    SearchRequest:
+      type: object
+      required: [file]
+      properties:
+        file: { type: string, contentMediaType: application/octet-stream, description: ภาพ JPG หรือ PNG ไม่เกิน 10 MB }
+        category: { $ref: "#/components/schemas/Category" }
+        min_price: { type: number, minimum: 0, description: นับรวมค่าขอบ }
+        max_price: { type: number, minimum: 0, description: นับรวมค่าขอบ }
+    SearchResult:
+      type: object
+      required: [outcome, is_hard_blocked, top1_score, threshold, latency_ms, results]
+      properties:
+        outcome: { $ref: "#/components/schemas/Outcome" }
+        is_hard_blocked: { type: boolean, description: เท่ากับ outcome เป็น hard_blocked คงไว้ให้หน้าเดโมและชุดทดสอบเดิม }
+        top1_score: { type: [number, "null"], description: ทศนิยม 4 ตำแหน่ง }
+        threshold: { $ref: "#/components/schemas/Score" }
+        latency_ms: { type: integer, minimum: 0 }
+        results:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/PartHit" }
+        fallback_message: { type: [string, "null"] }
+    PartHit:
+      type: object
+      required: [part_id, name, category, price, score]
+      properties:
+        part_id: { type: string, format: uuid }
+        name: { type: string }
+        category: { $ref: "#/components/schemas/Category" }
+        price: { type: [number, "null"] }
+        condition: { type: [string, "null"] }
+        stock_qty: { type: integer, minimum: 0 }
+        score: { $ref: "#/components/schemas/Score" }
+        image_path: { type: [string, "null"] }
+    PartImage:
+      type: object
+      required: [image_id, name, view_order]
+      properties:
+        image_id: { type: string, format: uuid }
+        name: { type: string, description: "ใช้กับ /api/parts/images/{name}" }
+        view_order: { type: integer, minimum: 1 }
+    PartDetail:
+      type: object
+      required: [part_id, name, category, stock_qty, images]
+      properties:
+        part_id: { type: string, format: uuid }
+        name: { type: string }
+        category: { $ref: "#/components/schemas/Category" }
+        spec: { type: [string, "null"] }
+        price: { type: [number, "null"] }
+        condition: { type: [string, "null"] }
+        stock_qty: { type: integer, minimum: 0 }
+        images:
+          type: array
+          items: { $ref: "#/components/schemas/PartImage" }
+    PartCreate:
+      type: object
+      required: [name, category, images]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        category: { $ref: "#/components/schemas/Category" }
+        spec: { type: string }
+        price: { type: number, minimum: 0 }
+        condition: { type: string, maxLength: 50 }
+        stock_qty: { type: integer, minimum: 0, default: 1 }
+        images:
+          type: array
+          minItems: 1
+          items: { type: string, contentMediaType: application/octet-stream }
+    PartUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        category: { $ref: "#/components/schemas/Category" }
+        spec: { type: string }
+        price: { type: number, minimum: 0 }
+        condition: { type: string, maxLength: 50 }
+        stock_qty: { type: integer, minimum: 0 }
+    ImageUpload:
+      type: object
+      required: [images]
+      properties:
+        images:
+          type: array
+          minItems: 1
+          items: { type: string, contentMediaType: application/octet-stream }
+    PartSaved:
+      type: object
+      required: [part_id, images]
+      properties:
+        part_id: { type: string, format: uuid }
+        images: { type: integer, minimum: 1, description: จำนวนภาพที่สกัดเวกเตอร์แล้ว }
+    PartPage:
+      type: object
+      required: [page, total, items]
+      properties:
+        page: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [part_id, name, category, stock_qty, image_count]
+            properties:
+              part_id: { type: string, format: uuid }
+              name: { type: string }
+              category: { $ref: "#/components/schemas/Category" }
+              price: { type: [number, "null"] }
+              stock_qty: { type: integer, minimum: 0 }
+              image_count: { type: integer, minimum: 0 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string, format: password }
+    Token:
+      type: object
+      required: [access_token, token_type]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, const: bearer }
+    Threshold:
+      type: object
+      required: [similarity_threshold]
+      properties:
+        similarity_threshold: { $ref: "#/components/schemas/Score" }
+    ThresholdUpdate:
+      type: object
+      required: [value]
+      properties:
+        value: { $ref: "#/components/schemas/Score" }
+    LogList:
+      type: object
+      required: [total, hard_blocked, items]
+      properties:
+        total: { type: integer, minimum: 0 }
+        hard_blocked: { type: integer, minimum: 0 }
+        items:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [log_id, outcome, is_hard_blocked, result_count, searched_at]
+            properties:
+              log_id: { type: string, format: uuid }
+              query_image: { type: [string, "null"] }
+              top1_score: { type: [number, "null"] }
+              outcome: { $ref: "#/components/schemas/Outcome" }
+              is_hard_blocked: { type: boolean }
+              result_count: { type: integer, minimum: 0, maximum: 5 }
+              latency_ms: { type: [integer, "null"] }
+              searched_at: { type: string, format: date-time }
+    ReportSummary:
+      type: object
+      required: [from, to, total, hard_blocked, hard_blocked_percent]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        total: { type: integer, minimum: 0 }
+        hard_blocked: { type: integer, minimum: 0 }
+        hard_blocked_percent: { type: number, minimum: 0, maximum: 100 }
+    DeletedCount:
+      type: object
+      required: [deleted_logs, deleted_images]
+      properties:
+        deleted_logs: { type: integer, minimum: 0 }
+        deleted_images: { type: integer, minimum: 0 }
